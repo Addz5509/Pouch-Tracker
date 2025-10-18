@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pouch Tracker</title>
+  <meta name="description" content="Pouch Tracker - minimal nicotine pouch tracker (3mg absorbed per pouch). PWA-ready." />
+  <style>
+    :root{--bg:#ffffff;--card:#f7f7f8;--muted:#666;--accent:#1e88e5}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,-apple-system,"Helvetica Neue",Arial;margin:0;background:var(--bg);color:#111}
+    .container{max-width:680px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;gap:12px}
+    h1{font-size:20px;margin:0}
+    .card{background:var(--card);padding:16px;border-radius:12px;box-shadow:0 6px 18px rgba(16,24,40,0.04);margin-top:16px}
+    .row{display:flex;gap:12px;align-items:center}
+    button{background:var(--accent);color:#fff;border:0;padding:10px 12px;border-radius:10px;font-weight:600}
+    .ghost{background:transparent;color:var(--accent);border:1px solid #e6eefc}
+    label{font-size:13px;color:var(--muted)}
+    .big{font-size:34px;font-weight:700}
+    .muted{color:var(--muted);font-size:13px}
+    ul{padding-left:18px;margin:8px 0}
+    .small{font-size:13px}
+    .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+    .stat{background:#fff;padding:12px;border-radius:10px}
+    .center{text-align:center}
+    .danger{color:#b00020}
+    footer{margin-top:18px;font-size:12px;color:var(--muted)}
+    input[type=datetime-local]{padding:8px;border-radius:8px;border:1px solid #e6e6e6}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Pouch Tracker</h1>
+        <div class="muted small">Minimal • 3mg absorbed per pouch • Local storage</div>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="row">
+        <div style="flex:1">
+          <div class="small">Quit vaping date</div>
+          <div class="row" style="margin-top:8px">
+            <input id="quitDateInput" type="datetime-local" />
+            <button id="saveQuit">Set</button>
+            <button id="clearQuit" class="ghost">Clear</button>
+          </div>
+          <div id="quitTimer" class="muted" style="margin-top:10px">Not set</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div style="flex:1">
+          <div class="small">Last pouch</div>
+          <div class="big" id="sinceLast">—</div>
+          <div class="muted">Next dose in <span id="nextIn">—</span></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button id="logPouch">Log Pouch</button>
+          <button id="notifyToggle" class="ghost">Enable notifications</button>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat center">
+          <div class="muted small">Today's pouches</div>
+          <div id="countToday" style="font-size:24px;font-weight:700">0</div>
+        </div>
+        <div class="stat center">
+          <div class="muted small">Estimated mg absorbed today</div>
+          <div id="mgToday" style="font-size:24px;font-weight:700">0 mg</div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="muted small">Today's history</div>
+        <ul id="historyList"></ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="small">Settings & data</div>
+      <div style="margin-top:8px" class="row">
+        <button id="export">Export CSV</button>
+        <button id="clearToday" class="ghost">Clear Today</button>
+      </div>
+      <div style="margin-top:12px" class="muted small">Notes: Notifications depend on browser support. The app stores data locally on this device only.</div>
+    </div>
+
+    <footer class="muted">Add to Home screen for quick access.</footer>
+  </div>
+
+  <script>
+    const MG_PER_POUCH = 3;
+    const COUNTDOWN_MS = 3 * 60 * 60 * 1000;
+    const KEY_QUIT = 'nic_quit_date';
+    const KEY_POUCHES = 'nic_pouches';
+    const KEY_NOTIFY = 'nic_notify_enabled';
+
+    const quitInput = document.getElementById('quitDateInput');
+    const saveQuit = document.getElementById('saveQuit');
+    const clearQuit = document.getElementById('clearQuit');
+    const quitTimer = document.getElementById('quitTimer');
+    const logBtn = document.getElementById('logPouch');
+    const sinceLast = document.getElementById('sinceLast');
+    const nextIn = document.getElementById('nextIn');
+    const historyList = document.getElementById('historyList');
+    const countToday = document.getElementById('countToday');
+    const mgToday = document.getElementById('mgToday');
+    const exportBtn = document.getElementById('export');
+    const clearToday = document.getElementById('clearToday');
+    const notifyToggle = document.getElementById('notifyToggle');
+
+    function readPouches(){try{const r=localStorage.getItem(KEY_POUCHES);return r?JSON.parse(r):[]}catch(e){return []}}
+    function savePouches(a){localStorage.setItem(KEY_POUCHES,JSON.stringify(a))}
+    function addPouch(t){const a=readPouches();a.push(new Date(t).toISOString());savePouches(a)}
+    function todayPouches(){const a=readPouches(),d=new Date();return a.filter(s=>{const x=new Date(s);return x.getFullYear()==d.getFullYear()&&x.getMonth()==d.getMonth()&&x.getDate()==d.getDate()}).map(s=>new Date(s)).sort((a,b)=>a-b)}
+    function setQuitDate(dt){if(dt)localStorage.setItem(KEY_QUIT,dt);else localStorage.removeItem(KEY_QUIT);updateQuitDisplay()}
+    function getQuitDate(){const s=localStorage.getItem(KEY_QUIT);return s?new Date(s):null}
+    function formatElapsed(ms){if(ms<0)return'—';const s=Math.floor(ms/1e3),h=Math.floor(s/3600),m=Math.floor(s%3600/60),sec=s%60;if(h>0)return`${h}h ${m}m`;if(m>0)return`${m}m ${sec}s`;return`${sec}s`}
+    function updateQuitDisplay(){const d=getQuitDate();if(!d){quitTimer.textContent='Not set';quitInput.value='';return}const n=new Date(),ms=n-d;quitTimer.textContent=ms<0?'Quit date is in the future':formatElapsed(ms)+' since quit vaping';quitInput.value=d.toISOString().slice(0,16)}
+    function updateHistory(){const p=todayPouches();historyList.innerHTML='';p.slice().reverse().forEach(dt=>{const li=document.createElement('li');li.textContent=dt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});historyList.appendChild(li)});countToday.textContent=p.length;mgToday.textContent=p.length*MG_PER_POUCH+' mg'}
+    function getLastPouch(){const p=readPouches();return p.length?new Date(p[p.length-1]):null}
+    let notifyEnabled=localStorage.getItem(KEY_NOTIFY)==='1';
+    function updateNotifyUI(){notifyToggle.textContent=notifyEnabled?'Disable notifications':'Enable notifications'}
+    function scheduleNotificationFor(ms){if(!notifyEnabled||typeof Notification==='undefined'||Notification.permission!=='granted')return;setTimeout(()=>{try{new Notification('Pouch Tracker',{body:'3 hours since your last pouch — check in or log one.'})}catch(e){alert('3 hours passed since last pouch')}},ms)}
+    function logPouchAction(){const n=new Date();addPouch(n);updateHistory();updateTimers();scheduleNotificationFor(COUNTDOWN_MS)}
+    function updateTimers(){const l=getLastPouch();if(!l){sinceLast.textContent='—';nextIn.textContent='—';return}const n=new Date(),ms=n-l;sinceLast.textContent=formatElapsed(ms)+' ago';const r=COUNTDOWN_MS-ms;nextIn.textContent=r>0?formatElapsed(r):'Due now'}
+    function setupMidnightReset(){const n=new Date(),ms=new Date(n.getFullYear(),n.getMonth(),n.getDate()+1).getTime()-n.getTime();setTimeout(()=>{updateHistory();setupMidnightReset()},ms+1e3)}
+    function exportCSV(){const a=readPouches();let c='timestamp\n';a.forEach(s=>c+=s+'\n');const b=new Blob([c],{type:'text/csv'}),u=URL.createObjectURL(b),x=document.createElement('a');x.href=u;x.download='pouches.csv';x.click();URL.revokeObjectURL(u)}
+    function clearTodayFunc(){const a=readPouches(),d=new Date(),k=a.filter(s=>{const x=new Date(s);return!(x.getFullYear()==d.getFullYear()&&x.getMonth()==d.getMonth()&&x.getDate()==d.getDate())});savePouches(k);updateHistory();updateTimers()}
+    saveQuit.addEventListener('click',()=>{const v=quitInput.value;if(!v){alert('Pick a date/time');return}setQuitDate(new Date(v).toISOString());updateQuitDisplay()});
+    clearQuit.addEventListener('click',()=>{if(confirm('Clear quit date?'))setQuitDate(null)});
+    logBtn.addEventListener('click',()=>logPouchAction());
+    exportBtn.addEventListener('click',()=>exportCSV());
+    clearToday.addEventListener('click',()=>{if(confirm('Clear today\'s pouches?'))clearTodayFunc()});
+    notifyToggle.addEventListener('click',async()=>{if(!('Notification'in window)){alert('Notifications not supported');return}
+      if(Notification.permission==='granted'){notifyEnabled=!notifyEnabled;localStorage.setItem(KEY_NOTIFY,notifyEnabled?'1':'0');updateNotifyUI();return}
+      const p=await Notification.requestPermission();if(p==='granted'){notifyEnabled=true;localStorage.setItem(KEY_NOTIFY,'1');updateNotifyUI();alert('Notifications enabled');}else alert('Notifications denied')});
+    setInterval(()=>{updateQuitDisplay();updateTimers()},1e3);
+    (function boot(){updateNotifyUI();updateHistory();updateTimers();updateQuitDisplay();setupMidnightReset();const l=getLastPouch();if(l){const ms=new Date()-l,r=COUNTDOWN_MS-ms;if(r>0)scheduleNotificationFor(r);else scheduleNotificationFor(0)}})();
+  </script>
+</body>
+</html>
